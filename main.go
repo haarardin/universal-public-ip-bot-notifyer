@@ -2,13 +2,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"net/netip"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
@@ -26,9 +26,20 @@ func main() {
 	defer stop()
 
 	// No getUpdates, webhook or initial network call: this bot only sends messages.
+	telegramClient := &http.Client{
+		Timeout: cfg.timeout,
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	defer telegramClient.CloseIdleConnections()
+
 	telegram, err := bot.New(cfg.token,
 		bot.WithSkipGetMe(),
-		bot.WithHTTPClient(cfg.timeout, &http.Client{Timeout: cfg.timeout}),
+		bot.WithHTTPClient(cfg.timeout, telegramClient),
+		bot.WithErrorsHandler(func(err error) {
+			slog.Warn("Telegram client error", "reason", telegramErrorReason(err))
+		}),
 	)
 	if err != nil {
 		slog.Error("cannot initialize Telegram bot")
@@ -45,6 +56,7 @@ func main() {
 
 func monitor(ctx context.Context, cfg config, r *resolver, telegram *bot.Bot) {
 	var lastNotifiedIP netip.Addr
+	var nextSendAfter time.Time
 
 	check := func() {
 		ip, err := r.resolve(ctx)
@@ -54,7 +66,7 @@ func monitor(ctx context.Context, cfg config, r *resolver, telegram *bot.Bot) {
 			}
 			return
 		}
-		if ip == lastNotifiedIP {
+		if ip == lastNotifiedIP || time.Now().Before(nextSendAfter) || ctx.Err() != nil {
 			return
 		}
 
@@ -71,13 +83,19 @@ func monitor(ctx context.Context, cfg config, r *resolver, telegram *bot.Bot) {
 		})
 		if err != nil {
 			if ctx.Err() == nil {
-				// Telegram request errors may contain the bot token.
-				slog.Warn("Telegram notification failed; will retry on next check",
-					"error", strings.ReplaceAll(err.Error(), cfg.token, "[REDACTED]"))
+				var rateLimit *bot.TooManyRequestsError
+				if errors.As(err, &rateLimit) && rateLimit.RetryAfter > 0 {
+					nextSendAfter = time.Now().Add(time.Duration(rateLimit.RetryAfter) * time.Second)
+					slog.Warn("Telegram rate limited", "retry_after_seconds", rateLimit.RetryAfter)
+				} else {
+					slog.Warn("Telegram notification failed; will retry",
+						"reason", telegramErrorReason(err))
+				}
 			}
 			return
 		}
 
+		nextSendAfter = time.Time{}
 		lastNotifiedIP = ip
 		slog.Info("notification sent", "ip", ip)
 	}
@@ -93,5 +111,24 @@ func monitor(ctx context.Context, cfg config, r *resolver, telegram *bot.Bot) {
 			return
 		case <-timer.C:
 		}
+	}
+}
+
+// Never log raw Telegram errors: URLs, response bodies and descriptions may
+// contain credentials or other sensitive values.
+func telegramErrorReason(err error) string {
+	switch {
+	case errors.Is(err, bot.ErrorUnauthorized), errors.Is(err, bot.ErrorNotFound):
+		return "invalid bot token or API endpoint"
+	case errors.Is(err, bot.ErrorForbidden):
+		return "bot blocked or chat not accessible"
+	case errors.Is(err, bot.ErrorBadRequest):
+		return "invalid request or chat ID"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "request timeout"
+	case errors.Is(err, context.Canceled):
+		return "request canceled"
+	default:
+		return "Telegram API or transport error"
 	}
 }

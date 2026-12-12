@@ -5,12 +5,16 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/joho/godotenv"
 )
+
+// Telegram bot tokens consist of a numeric bot ID and a URL-safe secret.
+var tokenPattern = regexp.MustCompile("^[0-9]+:[A-Za-z0-9_-]+$")
 
 type config struct {
 	token     string
@@ -27,8 +31,8 @@ func loadConfig() (config, error) {
 	}
 
 	cfg.token = strings.TrimSpace(os.Getenv("TELEGRAM_BOT_TOKEN"))
-	if cfg.token == "" {
-		return cfg, errors.New("TELEGRAM_BOT_TOKEN is required")
+	if !tokenPattern.MatchString(cfg.token) {
+		return cfg, errors.New("TELEGRAM_BOT_TOKEN must be a valid bot token (numeric ID:secret)")
 	}
 
 	chatID, err := strconv.ParseInt(strings.TrimSpace(os.Getenv("TELEGRAM_CHAT_ID")), 10, 64)
