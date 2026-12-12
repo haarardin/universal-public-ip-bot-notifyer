@@ -55,6 +55,23 @@ container creation, so recreate the container after changing .env.
 The restart policy handles process exits; use a systemd user unit or Quadlet
 for reliable startup after host reboot.
 
+## Split routing through AmneziaWG (rootless Podman)
+
+For selective VPN routing, use the bundled deployment instead of the standalone
+container above. See [deployment guide](deploy/README.md).
+
+    cp config.example.sh config.sh
+    # configure VPN_SPLIT_CIDRS and place your AmneziaWG profile in vpn.conf
+    chmod 600 config.sh vpn.conf
+    make build
+    make up
+    make logs
+
+The notifier has only an internal network and sends HTTP(S) via a dedicated
+CIDR-aware egress proxy. Selected IPv4 destinations use the AmneziaWG adapter;
+all other permitted destinations use the direct uplink. No VPN-to-direct
+fallback, no host route changes, no privileged containers.
+
 ## Behavior
 
 - Check immediately on startup, then wait CHECK_INTERVAL after each check.

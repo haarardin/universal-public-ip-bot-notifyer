@@ -3,3 +3,7 @@
 .env.*
 bin
 universal-public-ip-bot-notifyer
+/config.sh
+/vpn.conf
+/data/
+*.conf
