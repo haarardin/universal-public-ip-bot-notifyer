@@ -39,7 +39,8 @@ From the repository root:
     # Export an AmneziaWG profile into vpn.conf:
     chmod 600 vpn.conf
 
-Fill .env with your Telegram token, chat ID and IP providers. config.sh is
+Stop any standalone notifier container or native instance first, to avoid duplicate
+notifications. Fill .env with your Telegram token, chat ID and IP providers. config.sh is
 trusted local Bash configuration, not a second application env file. Set
 VPN_SPLIT_CIDRS to the destination IPv4 networks you actually want through VPN,
 using /32 for a single IP and canonical CIDRs for subnets. An empty list or /0
@@ -101,6 +102,14 @@ use an explicit systemd user unit or Quadlet for startup after reboot.
          --dns 127.0.0.1 --cap-drop ALL --security-opt no-new-privileges \
          docker.io/curlimages/curl:latest \
          -x http://10.253.91.10:3128 --max-time 30 -fsS https://api.ipify.org
+
+   Also confirm that the same internal network cannot reach a public numeric
+   destination without the proxy (the following command must fail):
+
+       podman run --rm --network ip-notifier-internal --http-proxy=false \
+         --dns 127.0.0.1 --cap-drop ALL --security-opt no-new-privileges \
+         docker.io/curlimages/curl:latest \
+         --noproxy '*' --connect-timeout 4 --max-time 6 -fsS https://1.1.1.1/
 
    For VPN testing, use a known reachable HTTPS endpoint whose A records are
    in your configured VPN list, and compare the exit IP if the endpoint is an

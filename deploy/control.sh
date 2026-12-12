@@ -84,6 +84,9 @@ build() {
 up() {
     [[ -f config.sh ]] || die "Copy config.example.sh to config.sh"
     [[ -s .env ]] || die "Configure .env first"
+    if exists public-ip-notifier && running public-ip-notifier; then
+        die "Standalone public-ip-notifier is running; stop it first to avoid duplicate notifications"
+    fi
     python3 deploy/validate.py "$VPN_CONFIG" "$DNS_IP" "${VPN_SPLIT_CIDRS[@]}"
     local addresses proxy_ip vpn_ip blocked name image
     addresses=$(python3 - "$INTERNAL_SUBNET" "$TRANSIT_SUBNET" "$UPLINK_SUBNET" "$VPN_UPLINK_SUBNET" <<'PY'
